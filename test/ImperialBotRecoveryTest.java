@@ -15,6 +15,9 @@ public final class ImperialBotRecoveryTest {
         ImperialBotRecoveryTest test = new ImperialBotRecoveryTest();
         test.doesNotRepeatAcceptedEmergencyActionDuringCooldown();
         test.retriesRejectedEmergencyActionWithoutCooldown();
+        test.acceptedBuildingWaitsUntilItsDeadline();
+        test.rejectedBuildingRetriesWithoutWaiting();
+        test.emergencyCannotBypassAcceptedBuildingCooldown();
         test.initClearsAcceptedActionCooldown();
         test.initResetsStrategyStage();
         test.doesNotScheduleActionsAfterCompletion();
@@ -70,6 +73,77 @@ public final class ImperialBotRecoveryTest {
         bot.executeTurn(state, new Bot());
         equal(3, state.actions.size(),
                 "accepted retry must start the normal cooldown");
+    }
+
+    private void acceptedBuildingWaitsUntilItsDeadline() {
+        ImperialBot bot = new ImperialBot();
+        FakeState state = windPowerState();
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_WIND_POWER), state.actions, "first normal build");
+
+        for (long round = 11; round < 15; round++) {
+            state.round = round;
+            bot.executeTurn(state, new Bot());
+            equal(1, state.actions.size(), "normal build cooldown at round " + round);
+        }
+        state.round = 15;
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_WIND_POWER, RecipeName.BUILD_WIND_POWER),
+                state.actions, "normal build resumes exactly at its five-round deadline");
+    }
+
+    private void rejectedBuildingRetriesWithoutWaiting() {
+        ImperialBot bot = new ImperialBot();
+        FakeState state = windPowerState();
+        state.acceptActions = false;
+        bot.executeTurn(state, new Bot());
+        state.round = 11;
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_WIND_POWER, RecipeName.BUILD_WIND_POWER),
+                state.actions, "rejected normal builds retry on the next round");
+
+        state.acceptActions = true;
+        state.round = 12;
+        bot.executeTurn(state, new Bot());
+        equal(3, state.actions.size(), "third build request accepted");
+        for (long round = 13; round < 17; round++) {
+            state.round = round;
+            bot.executeTurn(state, new Bot());
+            equal(3, state.actions.size(), "accepted retry cooldown at round " + round);
+        }
+        state.round = 17;
+        bot.executeTurn(state, new Bot());
+        equal(4, state.actions.size(), "cooldown starts from acceptance, not first rejection");
+        equal(RecipeName.BUILD_WIND_POWER, state.actions.get(3), "normal retry recipe");
+    }
+
+    private void emergencyCannotBypassAcceptedBuildingCooldown() {
+        ImperialBot bot = new ImperialBot();
+        FakeState state = windPowerState();
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_WIND_POWER), state.actions, "accepted build before shortage");
+        state.set(ResourceName.WORKER_WITHOUT_JOB, 0);
+        for (long round = 11; round < 15; round++) {
+            state.round = round;
+            bot.executeTurn(state, new Bot());
+            equal(1, state.actions.size(), "emergency waits for accepted build at round " + round);
+        }
+        state.round = 15;
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_WIND_POWER, RecipeName.FIRE_WORKER), state.actions,
+                "emergency takes priority once the normal build cooldown expires");
+    }
+
+    private FakeState windPowerState() {
+        FakeState state = new FakeState();
+        state.round = 10;
+        state.set(ResourceName.WORKER_WITH_JOB, 12); // advances naturally from stage 0 to 1
+        state.set(ResourceName.WORKER_WITHOUT_JOB, 6);
+        state.set(ResourceName.CURRENCY, 120);
+        state.set(ResourceName.ENERGY, 10);
+        state.set(ResourceName.WOOD, 20);
+        state.set(ResourceName.BUILDING_SLOTS, 1);
+        return state;
     }
 
     private void initClearsAcceptedActionCooldown() {
