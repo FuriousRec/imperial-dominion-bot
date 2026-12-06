@@ -48,7 +48,10 @@ Science readiness policy. Lifecycle regressions also verify that reinitializing
 a bot cannot leak strategy progress or cooldown state into a new simulation.
 The engine stub can model accepted and rejected schedule requests, proving that
 rejections are retried on the next round while accepted actions remain bounded
-by their cooldown. Expired cooldown labels are cleared before diagnostics.
+by their cooldown. Normal-stage regressions drive the bot naturally into wind-power
+construction, verify the exact five-round acceptance deadline, retry rejected
+builds immediately, and ensure a new worker shortage cannot bypass an accepted
+build's cooldown. These tests model scheduling only, not engine resource effects. Expired cooldown labels are cleared before diagnostics.
 
 ```bash
 bash test/run-tests.sh
