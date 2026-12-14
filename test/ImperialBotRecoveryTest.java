@@ -18,6 +18,9 @@ public final class ImperialBotRecoveryTest {
         test.acceptedBuildingWaitsUntilItsDeadline();
         test.rejectedBuildingRetriesWithoutWaiting();
         test.emergencyCannotBypassAcceptedBuildingCooldown();
+        test.rocketBuildsAtExactRequirementsWithoutIdleWorkers();
+        test.rocketUsesAvailableWorkersInsteadOfHeadcount();
+        test.rocketRechecksResourcesAfterRejectedBuild();
         test.initClearsAcceptedActionCooldown();
         test.initResetsStrategyStage();
         test.doesNotScheduleActionsAfterCompletion();
@@ -134,6 +137,102 @@ public final class ImperialBotRecoveryTest {
                 "emergency takes priority once the normal build cooldown expires");
     }
 
+    private void rocketBuildsAtExactRequirementsWithoutIdleWorkers() {
+        ImperialBot bot = new ImperialBot();
+        FakeState state = rocketPreparationState(bot);
+        setExactRocketResources(state);
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_ROCKET_SCIENCE), state.actions,
+                "exact rocket requirements work with no idle workers");
+
+        state.set(ResourceName.ROCKET_SCIENCE, 1);
+        state.round++;
+        bot.executeTurn(state, new Bot());
+        equal(1, state.actions.size(), "observed rocket completion must not schedule another build");
+    }
+
+    private void rocketUsesAvailableWorkersInsteadOfHeadcount() {
+        ImperialBot bot = new ImperialBot();
+        FakeState state = rocketPreparationState(bot);
+        setExactRocketResources(state);
+        state.consumption.put(ResourceName.WORKER_WITH_JOB, 6); // 35 employed, only 29 available
+        bot.executeTurn(state, new Bot());
+        equal(List.of(), state.actions, "busy workers cannot satisfy the 30-worker rocket cost");
+
+        state.consumption.put(ResourceName.WORKER_WITH_JOB, 5);
+        state.round++;
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_ROCKET_SCIENCE), state.actions,
+                "rocket becomes schedulable at exactly 30 available workers");
+    }
+
+    private void rocketRechecksResourcesAfterRejectedBuild() {
+        ImperialBot bot = new ImperialBot();
+        FakeState state = rocketPreparationState(bot);
+        setExactRocketResources(state);
+        state.acceptActions = false;
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_ROCKET_SCIENCE), state.actions, "first rocket request rejected");
+
+        state.acceptActions = true;
+        state.set(ResourceName.ENERGY, 299);
+        state.round++;
+        bot.executeTurn(state, new Bot());
+        equal(1, state.actions.size(), "final stage must recheck readiness before retrying");
+
+        state.set(ResourceName.ENERGY, 300);
+        state.round++;
+        bot.executeTurn(state, new Bot());
+        equal(List.of(RecipeName.BUILD_ROCKET_SCIENCE, RecipeName.BUILD_ROCKET_SCIENCE),
+                state.actions, "resource recovery resumes the rocket build from preparation");
+    }
+
+    private FakeState rocketPreparationState(ImperialBot bot) {
+        FakeState state = new FakeState();
+        state.set(ResourceName.WORKER_WITH_JOB, 70);
+        state.set(ResourceName.WORKER_WITHOUT_JOB, 30);
+        state.set(ResourceName.CURRENCY, 7999); // all stage goals met, but rocket still blocked
+        state.set(ResourceName.ENERGY, 1000);
+        state.set(ResourceName.FOOD, 10000);
+        state.set(ResourceName.WOOD, 100);
+        state.set(ResourceName.IRON, 500);
+        state.set(ResourceName.BUILDING_SLOTS, 3);
+        state.set(ResourceName.HOUSE, 7);
+        state.set(ResourceName.WIND_POWER_PLANT, 8);
+        state.set(ResourceName.SAWMILL, 1);
+        state.set(ResourceName.IRON_MINE, 1);
+        state.set(ResourceName.FARM, 8);
+        state.set(ResourceName.WATER_POWER_PLANT, 1);
+        state.set(ResourceName.APARTMENTS_AVAILABLE, 130);
+        state.set(ResourceName.TEN_STORY_BUILDING, 1);
+        state.set(ResourceName.UNIVERSITY, 1);
+        state.set(ResourceName.LAB, 1);
+        state.production.put(ResourceName.FOOD, 100);
+        state.production.put(ResourceName.ENERGY, 100);
+        // Reach rocket preparation through public turns, without reflection or
+        // production stage setters. The fake models snapshots, not engine effects.
+        for (state.round = 0; state.round < 24; state.round++) {
+            bot.executeTurn(state, new Bot());
+        }
+        equal(List.of(), state.actions, "satisfied earlier stage goals require no new actions");
+        return state;
+    }
+
+    private void setExactRocketResources(FakeState state) {
+        state.set(ResourceName.UNIVERSITY, 0);
+        state.set(ResourceName.WIND_POWER_PLANT, 0);
+        state.set(ResourceName.WATER_POWER_PLANT, 0);
+        state.set(ResourceName.FARM, 0);
+        state.set(ResourceName.WORKER_WITHOUT_JOB, 0);
+        state.set(ResourceName.WORKER_WITH_JOB, 35);
+        state.consumption.put(ResourceName.WORKER_WITH_JOB, 5);
+        state.set(ResourceName.CURRENCY, 8000);
+        state.set(ResourceName.ENERGY, 300);
+        state.set(ResourceName.IRON, 200);
+        state.set(ResourceName.WOOD, 100);
+        state.set(ResourceName.BUILDING_SLOTS, 1);
+    }
+
     private FakeState windPowerState() {
         FakeState state = new FakeState();
         state.round = 10;
@@ -226,6 +325,8 @@ public final class ImperialBotRecoveryTest {
     private static final class FakeState implements StateInterface {
         private final Map<ResourceName, Integer> resources =
                 new EnumMap<>(ResourceName.class);
+        private final Map<ResourceName, Integer> production = new EnumMap<>(ResourceName.class);
+        private final Map<ResourceName, Integer> consumption = new EnumMap<>(ResourceName.class);
         private final List<RecipeName> actions = new ArrayList<>();
         private long round;
         private boolean complete;
@@ -248,12 +349,12 @@ public final class ImperialBotRecoveryTest {
 
         @Override
         public int estimateProduction(ResourceName resource) {
-            return 0;
+            return production.getOrDefault(resource, 0);
         }
 
         @Override
         public int estimateConsumption(ResourceName resource) {
-            return 0;
+            return consumption.getOrDefault(resource, 0);
         }
 
         @Override
