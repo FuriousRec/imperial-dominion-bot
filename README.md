@@ -51,7 +51,11 @@ rejections are retried on the next round while accepted actions remain bounded
 by their cooldown. Normal-stage regressions drive the bot naturally into wind-power
 construction, verify the exact five-round acceptance deadline, retry rejected
 builds immediately, and ensure a new worker shortage cannot bypass an accepted
-build's cooldown. These tests model scheduling only, not engine resource effects. Expired cooldown labels are cleared before diagnostics.
+build's cooldown. Endgame regressions also advance through public turns to Rocket Science preparation,
+then verify exact resource thresholds with zero idle workers, 29 versus 30 actually
+available employed workers, resource loss after an engine-rejected build, recovery
+and no repeat request after a rocket is observed. These tests model scheduling only,
+not engine resource effects. Expired cooldown labels are cleared before diagnostics.
 
 ```bash
 bash test/run-tests.sh
